@@ -1,0 +1,253 @@
+<?php
+session_start();
+require_once '../includes/database.php';
+
+// Vérifie si l'utilisateur est un administrateur
+if (!isset($_SESSION['is_admin']) || $_SESSION['is_admin'] !== true) {
+    header("Location: login_admin.php");
+    exit();
+}
+
+// Gérer les messages de session
+$message = '';
+$message_type = '';
+if (isset($_SESSION['message'])) {
+    $message = $_SESSION['message'];
+    $message_type = $_SESSION['message_type'];
+    
+    unset($_SESSION['message']);
+    unset($_SESSION['message_type']);
+}
+
+// Logique pour supprimer un utilisateur
+if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['delete_user'])) {
+    $user_id = $_POST['user_id'];
+
+    $stmt = $conn->prepare("DELETE FROM users WHERE id = ?");
+    $stmt->bind_param("i", $user_id);
+    if ($stmt->execute()) {
+        $_SESSION['message'] = "Utilisateur supprimé avec succès.";
+        $_SESSION['message_type'] = "success";
+
+        // Enregistrement de l'action dans admin_logs
+        $admin_id = $_SESSION['admin_id'];
+        $action_description = "Utilisateur (ID: " . $user_id . ") supprimé.";
+        $stmt_log = $conn->prepare("INSERT INTO admin_logs (admin_id, action) VALUES (?, ?)");
+        $stmt_log->bind_param("is", $admin_id, $action_description);
+        $stmt_log->execute();
+        $stmt_log->close();
+
+    } else {
+        $_SESSION['message'] = "Erreur lors de la suppression de l'utilisateur.";
+        $_SESSION['message_type'] = "error";
+    }
+    $stmt->close();
+    header("Location: manage_users.php");
+    exit();
+}
+
+// Récupère tous les utilisateurs de la base de données
+$sql = "SELECT id, first_name, last_name, email, created_at FROM users ORDER BY created_at DESC";
+$result = $conn->query($sql);
+$users = [];
+if ($result && $result->num_rows > 0) {
+    while($row = $result->fetch_assoc()) {
+        $users[] = $row;
+    }
+}
+?>
+
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gérer les utilisateurs - FruitShop</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'fresh-green': '#4ade80',
+                        'fresh-dark': '#16a34a',
+                        'sidebar-bg': '#f0fdf4'
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="bg-[url('../public/assets/bg-leaf.png')] bg-cover bg-no-repeat bg-fixed bg-gradient-to-br from-green-50 to-emerald-50 min-h-screen">
+    <div class="flex h-screen">
+        <div class="w-64 bg-white shadow-xl border-r border-green-100 flex flex-col">
+            <div class="p-6 border-b border-green-100">
+                <div class="flex items-center space-x-2">
+                    <div class="w-8 h-8 bg-gradient-to-br from-green-400 to-green-600 rounded-lg flex items-center justify-center">
+                        <i class="fas fa-leaf text-white text-sm"></i>
+                    </div>
+                    <?php require_once '../includes/settings_loader.php'; ?>
+                   <span class="font-bold text-xl text-fresh-dark"><?= htmlspecialchars($settings['store_name'] ?? 'FruitShop') ?></span>
+                </div>
+            </div>
+            <nav class="flex flex-col h-full p-4">
+                <ul class="flex-1 space-y-2">
+                    <li>
+                        <a href="dashboard.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
+                            <i class="fas fa-chart-bar w-5 text-fresh-green"></i>
+                            <span class="font-medium text-sm">Dashboard</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="manage_products.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
+                            <i class="fas fa-box-open w-5 text-fresh-green"></i>
+                            <span class="font-medium text-sm">Produits</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="manage_categories.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
+                            <i class="fas fa-tag w-5 text-fresh-green"></i>
+                            <span class="font-medium text-sm">Catégories</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="manage_favorites.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
+                            <i class="fas fa-heart w-5 text-fresh-green"></i>
+                            <span class="font-medium text-sm">Favoris</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="manage_messages.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
+                            <i class="fas fa-envelope w-5 text-fresh-green"></i>
+                            <span class="font-medium text-sm">Messages</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="manage_promotions.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
+                            <i class="fas fa-tags w-5 text-fresh-green"></i>
+                            <span class="font-medium text-sm">Promotions</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="manage_orders.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
+                            <i class="fas fa-shopping-cart w-5 text-fresh-green"></i>
+                            <span class="font-medium text-sm">Commandes</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="manage_users.php" class="flex items-center gap-3 px-3 py-2 rounded-lg bg-fresh-green text-white shadow font-semibold">
+                            <i class="fas fa-users w-5 text-white"></i>
+                            <span class="font-medium text-sm">Utilisateurs</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="manage_settings.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
+                            <i class="fas fa-cog w-5 text-fresh-green"></i>
+                            <span class="font-medium text-sm">Paramètres</span>
+                        </a>
+                    </li>
+                </ul>
+                <div>
+                    <a href="logout.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-red-600 hover:bg-red-100 transition-colors font-semibold">
+                        <i class="fas fa-sign-out-alt w-5"></i>
+                        <span class="font-medium text-sm">Déconnexion</span>
+                    </a>
+                </div>
+            </nav>
+        </div>
+
+        <div class="flex-1 overflow-auto">
+            <header class="bg-white shadow-sm border-b border-green-100 p-6">
+                <div class="flex items-center justify-between">
+                    <div class="flex-1 max-w-md">
+                        <div class="relative">
+                            <input type="text" placeholder="Rechercher..." class="w-full pl-10 pr-4 py-2 border border-green-200 rounded-lg focus:ring-2 focus:ring-fresh-green focus:border-transparent bg-green-50">
+                            <i class="fas fa-search absolute left-3 top-1/2 transform -translate-y-1/2 text-fresh-green"></i>
+                        </div>
+                    </div>
+                    <div class="flex items-center space-x-4">
+                        <button class="p-2 text-fresh-dark hover:bg-fresh-green/10 rounded-lg">
+                            <i class="fas fa-bell text-lg"></i>
+                        </button>
+                        <div class="w-10 h-10 bg-gradient-to-br from-green-400 to-green-600 rounded-full flex items-center justify-center">
+                            <span class="text-white font-semibold">A</span>
+                        </div>
+                    </div>
+                </div>
+            </header>
+
+            <div class="p-8 space-y-10">
+                <?php if (!empty($message)): ?>
+                    <div class="<?php echo $message_type === 'success' ? 'bg-green-100 border border-green-400 text-green-700' : 'bg-red-100 border border-red-400 text-red-700'; ?> px-4 py-3 rounded-md relative mb-4" role="alert">
+                        <span class="block sm:inline"><?php echo htmlspecialchars($message); ?></span>
+                    </div>
+                <?php endif; ?>
+
+                <h2 class="text-2xl font-bold text-fresh-dark">Gérer les utilisateurs</h2>
+
+                <div class="bg-white rounded-2xl shadow-xl p-8">
+                    <h3 class="text-xl font-bold text-gray-800 mb-4">Utilisateurs enregistrés</h3>
+                    <div class="overflow-x-auto">
+                        <table class="min-w-full divide-y divide-gray-200">
+                            <thead class="bg-gray-50">
+                                <tr>
+                                    <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                        ID
+                                    </th>
+                                    <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                        Nom
+                                    </th>
+                                    <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                        Email
+                                    </th>
+                                    <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                        Date d'inscription
+                                    </th>
+                                    <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                        Actions
+                                    </th>
+                                </tr>
+                            </thead>
+                            <tbody class="bg-white divide-y divide-gray-200">
+                                <?php if (!empty($users)): ?>
+                                    <?php foreach ($users as $user): ?>
+                                        <tr>
+                                            <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
+                                                <?= htmlspecialchars($user['id']) ?>
+                                            </td>
+                                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                                                <?= htmlspecialchars($user['first_name'] . ' ' . $user['last_name']) ?>
+                                            </td>
+                                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                                                <?= htmlspecialchars($user['email']) ?>
+                                            </td>
+                                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                                                <?= date('d M Y H:i', strtotime($user['created_at'])) ?>
+                                            </td>
+                                            <td class="px-6 py-4 whitespace-nowrap text-sm font-medium">
+                                                <form action="manage_users.php" method="POST" class="inline-block">
+                                                    <input type="hidden" name="user_id" value="<?= htmlspecialchars($user['id']) ?>">
+                                                    <button type="submit" name="delete_user" class="text-red-600 hover:text-red-900" onclick="return confirm('Êtes-vous sûr de vouloir supprimer cet utilisateur ?');">
+                                                        Supprimer
+                                                    </button>
+                                                </form>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                <?php else: ?>
+                                    <tr>
+                                        <td colspan="5" class="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">
+                                            Aucun utilisateur trouvé.
+                                        </td>
+                                    </tr>
+                                <?php endif; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>
