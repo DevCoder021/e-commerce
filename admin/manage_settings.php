@@ -25,9 +25,18 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['update_settings'])) {
     $store_email = trim($_POST['store_email']);
     $store_phone = trim($_POST['store_phone']);
     $store_address = trim($_POST['store_address']);
-
+    
     try {
-        // Préparation et exécution de la mise à jour
+        // Étape 1 : Récupérer les anciens paramètres pour la journalisation
+        $old_settings = [];
+        $sql_select = "SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('store_name', 'store_email', 'store_phone', 'store_address')";
+        if ($result = $conn->query($sql_select)) {
+            while ($row = $result->fetch_assoc()) {
+                $old_settings[$row['setting_key']] = $row['setting_value'];
+            }
+        }
+
+        // Étape 2 : Mettre à jour les paramètres et enregistrer les changements
         $settings_to_update = [
             'store_name' => $store_name,
             'store_email' => $store_email,
@@ -35,11 +44,33 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['update_settings'])) {
             'store_address' => $store_address
         ];
 
+        if (isset($_SESSION['admin_id'])) {
+            $admin_id = $_SESSION['admin_id'];
+        } else {
+            // Gérer le cas où l'ID de l'administrateur n'est pas défini
+            $admin_id = null;
+        }
+
         foreach ($settings_to_update as $key => $value) {
-            $stmt = $conn->prepare("INSERT INTO settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = ?");
-            $stmt->bind_param("sss", $key, $value, $value);
-            $stmt->execute();
-            $stmt->close();
+            $old_value = $old_settings[$key] ?? '';
+            $action_description = "Paramètre '" . htmlspecialchars($key) . "' mis à jour: '" . htmlspecialchars($old_value) . "' -> '" . htmlspecialchars($value) . "'.";
+
+            // Mise à jour de la base de données
+            $sql_update = "INSERT INTO settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = ?";
+            if ($stmt_update = $conn->prepare($sql_update)) {
+                $stmt_update->bind_param("sss", $key, $value, $value);
+                $stmt_update->execute();
+                $stmt_update->close();
+
+                // Enregistrement de l'action dans admin_logs
+                if ($admin_id !== null && $old_value !== $value) {
+                    if ($stmt_log = $conn->prepare("INSERT INTO admin_logs (admin_id, action) VALUES (?, ?)")) {
+                        $stmt_log->bind_param("is", $admin_id, $action_description);
+                        $stmt_log->execute();
+                        $stmt_log->close();
+                    }
+                }
+            }
         }
 
         $_SESSION['message'] = "Paramètres mis à jour avec succès.";
@@ -126,6 +157,12 @@ if ($result && $result->num_rows > 0) {
                         </a>
                     </li>
                     <li>
+                        <a href="manage_reviews.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
+                            <i class="fas fa-comments w-5 text-fresh-green"></i>
+                            <span class="font-medium text-sm">Commentaires</span>
+                        </a>
+                    </li>
+                    <li>
                         <a href="manage_messages.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
                             <i class="fas fa-envelope w-5 text-fresh-green"></i>
                             <span class="font-medium text-sm">Messages</span>
@@ -175,9 +212,6 @@ if ($result && $result->num_rows > 0) {
                         </div>
                     </div>
                     <div class="flex items-center space-x-4">
-                        <button class="p-2 text-fresh-dark hover:bg-fresh-green/10 rounded-lg">
-                            <i class="fas fa-bell text-lg"></i>
-                        </button>
                         <div class="w-10 h-10 bg-gradient-to-br from-green-400 to-green-600 rounded-full flex items-center justify-center">
                             <span class="text-white font-semibold">A</span>
                         </div>

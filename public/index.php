@@ -30,10 +30,11 @@ if ($result_categories) {
     }
 }
 
-// Traitement des filtres (catégorie uniquement)
+// Traitement des filtres (catégorie et stock)
 $selected_category = isset($_GET['category']) ? $_GET['category'] : 'all';
 
-$sql_products = "SELECT * FROM products WHERE 1=1";
+// On commence la requête en filtrant d'abord sur la quantité en stock
+$sql_products = "SELECT * FROM products WHERE stock_quantity > 0";
 $params = [];
 $types = '';
 
@@ -49,6 +50,11 @@ if ($types) {
 }
 $stmt_products->execute();
 $result_products = $stmt_products->get_result();
+
+// ... (le reste de votre code HTML pour afficher les produits)
+    
+
+
 
 ?>
 
@@ -95,7 +101,7 @@ $result_products = $stmt_products->get_result();
         <a href="index.php" class="flex items-center space-x-2">
             <i class="fas fa-leaf text-green-600 text-2xl"></i>
             <?php require_once '../includes/settings_loader.php'; ?>
-            <span class="text-2xl font-bold text-gray-800"><?= htmlspecialchars($settings['store_name'] ?? 'FruitShop') ?></span>
+            <span class="text-2xl font-bold text-gray-800"><?= htmlspecialchars($settings['store_name'] ?? 'FruitShop') ?>w</span>
         </a>
 
         <div class="hidden md:flex space-x-8 text-lg font-semibold">

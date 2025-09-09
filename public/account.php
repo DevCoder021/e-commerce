@@ -24,7 +24,7 @@ $stmt_user->close();
 
 // Récupérer l'historique des commandes de l'utilisateur
 $orders = [];
-$sql_orders = "SELECT id, total_amount, order_date FROM orders WHERE user_id = ? ORDER BY order_date DESC";
+$sql_orders = "SELECT id, total_amount, order_date, status FROM orders WHERE user_id = ? ORDER BY order_date DESC";
 $stmt_orders = $conn->prepare($sql_orders);
 $stmt_orders->bind_param("i", $user_id);
 $stmt_orders->execute();
@@ -34,6 +34,9 @@ while ($row = $result_orders->fetch_assoc()) {
 }
 $stmt_orders->close();
 $conn->close();
+
+// Prix de la livraison à ajouter à chaque commande
+$delivery_price = 1500;
 ?>
 
 <!DOCTYPE html>
@@ -143,23 +146,25 @@ $conn->close();
                                 <tr class="bg-gray-100">
                                     <th class="py-3 px-4 font-semibold text-sm text-gray-600 uppercase">Commande ID</th>
                                     <th class="py-3 px-4 font-semibold text-sm text-gray-600 uppercase">Date</th>
+                                    <th class="py-3 px-4 font-semibold text-sm text-gray-600 uppercase">Statut</th>
                                     <th class="py-3 px-4 font-semibold text-sm text-gray-600 uppercase">Total</th>
                                     <th class="py-3 px-4 font-semibold text-sm text-gray-600 uppercase">Action</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 <?php foreach ($orders as $order): ?>
-                                    <tr class="border-b border-gray-200 hover:bg-gray-50">
-                                        <td class="py-4 px-4 text-gray-800 font-medium"><?php echo htmlspecialchars($order['id']); ?></td>
-                                        <td class="py-4 px-4 text-gray-600"><?php echo date('d/m/Y', strtotime($order['order_date'])); ?></td>
-                                        <td class="py-4 px-4 text-gray-800 font-semibold"><?php echo number_format($order['total_amount'], 0, ',', '.'); ?> FCFA</td>
-                                        <td class="py-4 px-4">
-                                            <a href="order_details.php?id=<?php echo htmlspecialchars($order['id']); ?>" class="text-green-600 hover:underline">
-                                                Voir les détails
-                                            </a>
-                                        </td>
-                                    </tr>
-                                <?php endforeach; ?>
+    <tr>
+        <td>#<?= htmlspecialchars($order['id']) ?></td>
+        <td><?= date('d/m/Y', strtotime($order['order_date'])) ?></td>
+        <td><?= htmlspecialchars($order['status']) ?></td>
+        <td>
+            <?= number_format($order['total_amount'] + $delivery_price, 0, ',', '.') ?> FCFA
+        </td>
+        <td>
+            <a href="order_details.php?id=<?= $order['id'] ?>" class="text-green-600 hover:underline">Voir</a>
+        </td>
+    </tr>
+<?php endforeach; ?>
                             </tbody>
                         </table>
                     </div>

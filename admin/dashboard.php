@@ -24,13 +24,25 @@ if (isset($_SESSION['message'])) {
     unset($_SESSION['message_type']);
 }
 
-// Récupérer les dernières actions de la base de données (compatible mysqli)
-$sql_logs = "SELECT a.email, al.action, al.created_at FROM admin_logs al JOIN admins a ON al.admin_id = a.id ORDER BY al.created_at DESC LIMIT 10";
-$stmt_logs = $conn->prepare($sql_logs);
-$stmt_logs->execute();
-$result_logs = $stmt_logs->get_result();
-$recent_actions = $result_logs->fetch_all(MYSQLI_ASSOC);
-$stmt_logs->close();
+// Gérer la demande de suppression des logs
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['clear_logs'])) {
+    // Requête pour vider la table admin_logs
+    $sql_delete = "DELETE FROM admin_logs";
+    $stmt_delete = $conn->prepare($sql_delete);
+
+    if ($stmt_delete->execute()) {
+        // Enregistrement de l'action de suppression dans la session pour un message de succès
+        $_SESSION['message'] = "Toutes les actions récentes ont été effacées avec succès.";
+        $_SESSION['message_type'] = "success";
+    } else {
+        // Ajoute un message d'erreur
+        $_SESSION['message'] = "Erreur lors de la suppression des actions récentes.";
+        $_SESSION['message_type'] = "error";
+    }
+    $stmt_delete->close();
+    header("Location: dashboard.php");
+    exit();
+}
 
 // Récupérer les dernières actions de la base de données (compatible mysqli)
 $sql_logs = "SELECT a.email, al.action, al.created_at FROM admin_logs al JOIN admins a ON al.admin_id = a.id ORDER BY al.created_at DESC LIMIT 10";
@@ -39,17 +51,6 @@ $stmt_logs->execute();
 $result_logs = $stmt_logs->get_result();
 $recent_actions = $result_logs->fetch_all(MYSQLI_ASSOC);
 $stmt_logs->close();
-
-// --- Insérez le code de test ici ---
-// Code de test pour insérer une action
-$sql_test = "INSERT INTO admin_logs (admin_id, action) VALUES (?, ?)";
-$stmt_test = $conn->prepare($sql_test);
-$action_text = "Test d'action manuelle.";
-$admin_id_test = 1; // Remplacez par l'ID d'un administrateur existant
-$stmt_test->bind_param("is", $admin_id_test, $action_text);
-$stmt_test->execute();
-$stmt_test->close();
-// --- Fin du code de test ---
 
 // === REQUÊTES POUR RENDRE LES BLOCS DYNAMIQUES ===
 
@@ -90,7 +91,7 @@ $start_of_month = date('Y-m-01 00:00:00');
 $sql_new_clients = "SELECT COUNT(*) AS new_clients FROM users WHERE created_at >= '$start_of_month'";
 $new_clients = $conn->query($sql_new_clients)->fetch_assoc()['new_clients'] ?? 0;
 // Commandes en cours (simulation, car il n'y a pas de statut de commande)
-$sql_pending_orders = "SELECT COUNT(*) AS pending_orders FROM orders";
+$sql_pending_orders = "SELECT COUNT(*) AS pending_orders FROM orders WHERE status NOT IN ('Livré', 'Annulé')";
 $pending_orders = $conn->query($sql_pending_orders)->fetch_assoc()['pending_orders'] ?? 0;
 
 // Requêtes pour les notifications
@@ -108,8 +109,8 @@ if (isset($_SESSION['last_unread_count']) && $unread_count > $_SESSION['last_unr
 }
 $_SESSION['last_unread_count'] = $unread_count;
 
-
-
+// Prix de la livraison à ajouter à chaque commande
+$delivery_price = 1500;
 ?>
 
 <!DOCTYPE html>
@@ -172,6 +173,12 @@ $_SESSION['last_unread_count'] = $unread_count;
                         </a>
                     </li>
                     <li>
+                        <a href="manage_reviews.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
+                            <i class="fas fa-comments w-5 text-fresh-green"></i>
+                            <span class="font-medium text-sm">Commentaires</span>
+                        </a>
+                    </li>
+                    <li>
                         <a href="manage_messages.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
                             <i class="fas fa-envelope w-5 text-fresh-green"></i>
                             <span class="font-medium text-sm">Messages</span>
@@ -220,37 +227,6 @@ $_SESSION['last_unread_count'] = $unread_count;
                         </div>
                     </div>
                     <div class="flex items-center space-x-4">
-                        <div class="relative">
-                            <button onclick="toggleNotifications()" class="p-2 text-fresh-dark hover:bg-fresh-green/10 rounded-lg">
-                                <i class="fas fa-bell text-lg"></i>
-                                <?php if ($unread_count > 0): ?>
-                                <span class="absolute top-1 right-1 h-5 w-5 bg-red-500 text-white text-xs rounded-full flex items-center justify-center font-bold">
-                                    <?= htmlspecialchars($unread_count) ?>
-                                </span>
-                                <?php endif; ?>
-                            </button>
-
-                            <div id="notifications-dropdown" class="absolute right-0 mt-2 w-80 bg-white rounded-md shadow-lg hidden">
-                                <div class="p-4 border-b border-gray-200">
-                                    <h3 class="font-semibold text-gray-800">Notifications</h3>
-                                </div>
-                                <ul class="max-h-64 overflow-y-auto">
-                                    <?php if (!empty($notifications)): ?>
-                                        <?php foreach ($notifications as $notif): ?>
-                                            <li class="p-4 border-b border-gray-100 hover:bg-gray-50">
-                                                <p class="<?= $notif['is_read'] ? 'text-gray-500' : 'font-medium text-gray-800' ?> text-sm"><?= htmlspecialchars($notif['message']) ?></p>
-                                                <span class="text-xs text-gray-400"><?= date('H:i, d M Y', strtotime($notif['created_at'])) ?></span>
-                                            </li>
-                                        <?php endforeach; ?>
-                                    <?php else: ?>
-                                        <li class="p-4 text-center text-gray-500 text-sm">Aucune notification.</li>
-                                    <?php endif; ?>
-                                </ul>
-                                <div class="p-4 border-t border-gray-200 text-center">
-                                    <a href="#" class="text-fresh-green text-sm hover:underline" onclick="markAllAsRead()">Tout marquer comme lu</a>
-                                </div>
-                            </div>
-                        </div>
                         <div class="w-10 h-10 bg-gradient-to-br from-green-400 to-green-600 rounded-full flex items-center justify-center">
                             <span class="text-white font-semibold">A</span>
                         </div>
@@ -367,7 +343,9 @@ $_SESSION['last_unread_count'] = $unread_count;
                                             <p class="font-medium text-gray-800"><?= htmlspecialchars($order['product_name']) ?></p>
                                             <p class="text-sm text-gray-500">Commandé le <?= date('d M Y', strtotime($order['order_date'])) ?></p>
                                         </div>
-                                        <span class="text-fresh-green font-semibold"><?= number_format($order['price_per_item'] * $order['quantity'], 2, ',', ' ') ?> FCFA</span>
+                                        <span class="text-fresh-green font-semibold">
+                                            <?= number_format(($order['price_per_item'] * $order['quantity']) + $delivery_price, 2, ',', ' ') ?> FCFA
+                                        </span>
                                     </div>
                                 <?php endforeach; ?>
                             <?php else: ?>
@@ -446,13 +424,14 @@ $_SESSION['last_unread_count'] = $unread_count;
                 </div>
 
                 <div class="bg-white rounded-2xl shadow-xl p-8 mt-10">
-                    <div class="flex items-center justify-between mb-4">
+                    <div class="flex justify-between items-center mb-4">
                         <h2 class="text-xl font-bold text-fresh-dark">Actions Récentes</h2>
-                        <button onclick="window.location.reload();" class="flex items-center space-x-2 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-100 transition-colors">
-                            <i class="fas fa-sync-alt"></i>
-                            <span>Actualiser</span>
-                        </button>
-                    </div>
+                        <form action="" method="POST" onsubmit="return confirm('Êtes-vous sûr de vouloir supprimer toutes les actions récentes ? Cette action est irréversible.');">
+                            <button type="submit" name="clear_logs" class="inline-flex items-center px-4 py-2 rounded-full bg-red-50 text-red-600 hover:bg-red-100 transition">
+                                <i class="fas fa-trash-alt mr-2"></i> Effacer
+                            </button>
+                        </form>
+                        </div>
                     <ul class="space-y-4">
                         <?php if (!empty($recent_actions)): ?>
                             <?php foreach ($recent_actions as $action): ?>

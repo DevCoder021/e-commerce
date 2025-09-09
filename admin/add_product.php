@@ -1,9 +1,15 @@
 <?php
 // On inclut le fichier de connexion à la base de données qui crée la variable $conn
-require_once '../includes/database.php';
 
+session_start();
+require_once '../includes/database.php';
 // On inclut la classe Product pour qu'elle soit disponible
 require_once '../src/classes/Product.php';
+// Vérifie si l'utilisateur est un administrateur
+if (!isset($_SESSION['is_admin']) || $_SESSION['is_admin'] !== true) {
+    header("Location: login_admin.php");
+    exit();
+}
 
 // Récupérer les catégories pour le menu déroulant
 $categories = [];
@@ -33,36 +39,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $category_id = intval($_POST['category_id']);
     $stock_quantity = intval($_POST['stock_quantity']);
     $is_on_sale = isset($_POST['is_on_sale']) ? 1 : 0;
-    $sale_percentage = floatval($_POST['sale_percentage']);
-
-    // Traitement de l'image
-    if (isset($_FILES['image']) && $_FILES['image']['error'] === UPLOAD_ERR_OK) {
-        $upload_dir = '../public/assets/images/';
-        $image_name = basename($_FILES['image']['name']);
-        $image_path = $upload_dir . $image_name;
-        $imageFileType = strtolower(pathinfo($image_path, PATHINFO_EXTENSION));
-        
-        // Vérifier le type de fichier
-        $allowed_types = ['jpg', 'jpeg', 'png', 'gif'];
-        if (!in_array($imageFileType, $allowed_types)) {
-            $errors[] = "Seuls les fichiers JPG, JPEG, PNG et GIF sont autorisés.";
-        }
-        
-        // Vérifier si le fichier existe déjà
-        if (file_exists($image_path)) {
-            $errors[] = "Le fichier image existe déjà.";
-        }
-        
-        // Si aucune erreur, déplacer le fichier
-        if (empty($errors)) {
-            if (move_uploaded_file($_FILES['image']['tmp_name'], $image_path)) {
-                $image = $image_name;
-            } else {
-                $errors[] = "Erreur lors du téléchargement de l'image.";
-            }
-        }
+    
+    // Si le produit n'est pas en solde, le pourcentage de réduction doit être 0
+    if ($is_on_sale == 0) {
+        $sale_percentage = 0;
     } else {
-        $errors[] = "Veuillez télécharger une image pour le produit.";
+        $sale_percentage = floatval($_POST['sale_percentage']);
     }
 
     // Validation des données
@@ -76,6 +58,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errors[] = "Veuillez sélectionner une catégorie.";
     }
 
+    // Traitement de l'image
+    if (isset($_FILES['image']) && $_FILES['image']['error'] === UPLOAD_ERR_OK) {
+        $upload_dir = '../public/assets/images/';
+        $image_info = pathinfo($_FILES['image']['name']);
+        $image_extension = strtolower($image_info['extension']);
+        $image_name = uniqid() . '-' . time() . '.' . $image_extension; // Nom unique
+        $image_path = $upload_dir . $image_name;
+        
+        // Vérifier le type de fichier
+        $allowed_types = ['jpg', 'jpeg', 'png', 'gif'];
+        if (!in_array($image_extension, $allowed_types)) {
+            $errors[] = "Seuls les fichiers JPG, JPEG, PNG et GIF sont autorisés.";
+        }
+        
+        // Vérifier si le fichier existe déjà (redondant avec uniqid, mais bonne pratique)
+        if (file_exists($image_path)) {
+            $errors[] = "Un fichier avec ce nom existe déjà. Veuillez en choisir un autre.";
+        }
+        
+        // Si aucune erreur, déplacer le fichier
+        if (empty($errors)) {
+            if (move_uploaded_file($_FILES['image']['tmp_name'], $image_path)) {
+                $image = $image_name;
+            } else {
+                $errors[] = "Erreur lors du téléchargement de l'image. Vérifiez les permissions du dossier.";
+            }
+        }
+    } else {
+        $errors[] = "Veuillez télécharger une image pour le produit.";
+    }
+    
     // Si aucune erreur, insérer le produit dans la base de données
     if (empty($errors)) {
         $stmt = $conn->prepare("INSERT INTO products (name, description, price, image, category_id, stock_quantity, is_on_sale, sale_percentage) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
@@ -83,6 +96,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         
         if ($stmt->execute()) {
             $success_message = "Produit ajouté avec succès !";
+            
+            // Log admin
+            if (isset($_SESSION['admin_id'])) {
+                $admin_id = $_SESSION['admin_id'];
+                $action_description = "Nouveau produit ajouté : " . htmlspecialchars($name);
+                $stmt_log = $conn->prepare("INSERT INTO admin_logs (admin_id, action) VALUES (?, ?)");
+                $stmt_log->bind_param("is", $admin_id, $action_description);
+                $stmt_log->execute();
+                $stmt_log->close();
+            }
+
             // Réinitialiser les champs après l'envoi réussi
             $name = $description = $price = $category_id = $stock_quantity = $image = '';
             $is_on_sale = 0;
@@ -125,7 +149,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         <i class="fas fa-leaf text-white text-sm"></i>
                     </div>
                     <?php require_once '../includes/settings_loader.php'; ?>
-                   <span class="font-bold text-xl text-fresh-dark"><?= htmlspecialchars($settings['store_name'] ?? 'FruitShop') ?></span>
+                    <span class="font-bold text-xl text-fresh-dark"><?= htmlspecialchars($settings['store_name'] ?? 'FruitShop') ?></span>
                 </div>
             </div>
             <nav class="flex flex-col h-full p-4">
@@ -137,8 +161,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         </a>
                     </li>
                     <li>
-                        <a href="manage_products.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
-                            <i class="fas fa-box-open w-5 text-fresh-green"></i>
+                        <a href="manage_products.php" class="flex items-center gap-3 px-3 py-2 rounded-lg bg-fresh-green text-white shadow font-semibold">
+                            <i class="fas fa-box-open w-5 text-white"></i>
                             <span class="font-medium text-sm">Produits</span>
                         </a>
                     </li>
@@ -152,6 +176,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         <a href="manage_favorites.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
                             <i class="fas fa-heart w-5 text-fresh-green"></i>
                             <span class="font-medium text-sm">Favoris</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="manage_reviews.php" class="flex items-center gap-3 px-3 py-2 rounded-lg bg-fresh-green text-white shadow font-semibold">
+                            <i class="fas fa-comments w-5 text-white"></i>
+                            <span class="font-medium text-sm">Commentaires</span>
                         </a>
                     </li>
                     <li>
@@ -173,8 +203,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         </a>
                     </li>
                     <li>
-                        <a href="manage_users.php" class="flex items-center gap-3 px-3 py-2 rounded-lg bg-fresh-green text-white shadow font-semibold">
-                            <i class="fas fa-users w-5 text-white"></i>
+                        <a href="manage_users.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
+                            <i class="fas fa-users w-5 text-fresh-green"></i>
                             <span class="font-medium text-sm">Utilisateurs</span>
                         </a>
                     </li>
@@ -204,9 +234,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         </div>
                     </div>
                     <div class="flex items-center space-x-4">
-                        <button class="p-2 text-gray-600 hover:bg-green-50 rounded-lg">
-                            <i class="fas fa-bell text-lg"></i>
-                        </button>
                         <div class="w-10 h-10 bg-gradient-to-br from-green-400 to-green-600 rounded-full flex items-center justify-center">
                             <span class="text-white font-semibold">A</span>
                         </div>
@@ -227,6 +254,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <i class="fas fa-plus-circle text-green-500"></i>
         Ajouter un produit
     </h2>
+
+    <?php if (!empty($errors)): ?>
+        <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative mb-4" role="alert">
+            <strong class="font-bold">Erreur !</strong>
+            <ul class="mt-2 list-disc list-inside">
+                <?php foreach ($errors as $error): ?>
+                    <li><?= htmlspecialchars($error) ?></li>
+                <?php endforeach; ?>
+            </ul>
+        </div>
+    <?php endif; ?>
+
+    <?php if (!empty($success_message)): ?>
+        <div class="bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded relative mb-4" role="alert">
+            <strong class="font-bold">Succès !</strong>
+            <span class="block sm:inline"><?= htmlspecialchars($success_message) ?></span>
+        </div>
+    <?php endif; ?>
+
     <form action="add_product.php" method="POST" enctype="multipart/form-data" class="space-y-6">
         <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
             <div class="space-y-4">

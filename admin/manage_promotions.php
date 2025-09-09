@@ -30,27 +30,33 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
         $start_date = $_POST['start_date'];
         $end_date = $_POST['end_date'];
         
-        // Vérifie que les champs obligatoires ne sont pas vides
         if (!empty($title) && is_numeric($discount) && !empty($start_date) && !empty($end_date)) {
-            // Utilise la nouvelle table `discounts`
-            $stmt = $conn->prepare("INSERT INTO discounts (title, discount_percentage, start_date, end_date) VALUES (?, ?, ?, ?)");
-            $stmt->bind_param("siss", $title, $discount, $start_date, $end_date);
-            if ($stmt->execute()) {
-                // Enregistrement de l'action dans admin_logs
-                $admin_id = $_SESSION['admin_id'];
-                $action_description = "Nouvelle promotion ajoutée : " . htmlspecialchars($title);
-                $stmt_log = $conn->prepare("INSERT INTO admin_logs (admin_id, action) VALUES (?, ?)");
-                $stmt_log->bind_param("is", $admin_id, $action_description);
-                $stmt_log->execute();
-                $stmt_log->close();
+            $sql_insert = "INSERT INTO discounts (title, discount_percentage, start_date, end_date) VALUES (?, ?, ?, ?)";
+            if ($stmt = $conn->prepare($sql_insert)) {
+                $stmt->bind_param("siss", $title, $discount, $start_date, $end_date);
+                if ($stmt->execute()) {
+                    // Enregistrement de l'action dans admin_logs
+                    if (isset($_SESSION['admin_id'])) {
+                        $admin_id = $_SESSION['admin_id'];
+                        $action_description = "Nouvelle promotion ajoutée : " . htmlspecialchars($title);
+                        if ($stmt_log = $conn->prepare("INSERT INTO admin_logs (admin_id, action) VALUES (?, ?)")) {
+                            $stmt_log->bind_param("is", $admin_id, $action_description);
+                            $stmt_log->execute();
+                            $stmt_log->close();
+                        }
+                    }
 
-                $_SESSION['message'] = "Promotion ajoutée avec succès.";
-                $_SESSION['message_type'] = "success";
+                    $_SESSION['message'] = "Promotion ajoutée avec succès.";
+                    $_SESSION['message_type'] = "success";
+                } else {
+                    $_SESSION['message'] = "Erreur lors de l'ajout de la promotion : " . $stmt->error;
+                    $_SESSION['message_type'] = "error";
+                }
+                $stmt->close();
             } else {
-                $_SESSION['message'] = "Erreur lors de l'ajout de la promotion : " . $stmt->error;
+                $_SESSION['message'] = "Erreur de préparation de la requête d'ajout.";
                 $_SESSION['message_type'] = "error";
             }
-            $stmt->close();
         } else {
             $_SESSION['message'] = "Veuillez remplir tous les champs correctement.";
             $_SESSION['message_type'] = "error";
@@ -60,25 +66,46 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
     // Logique de suppression d'une promotion
     if (isset($_POST['delete_promotion'])) {
         $promo_id = $_POST['promo_id'];
-        // Utilise la nouvelle table `discounts`
-        $stmt = $conn->prepare("DELETE FROM discounts WHERE id = ?");
-        $stmt->bind_param("i", $promo_id);
-        if ($stmt->execute()) {
-            // Enregistrement de l'action dans admin_logs
-            $admin_id = $_SESSION['admin_id'];
-            $action_description = "Promotion (ID: " . $promo_id . ") supprimée.";
-            $stmt_log = $conn->prepare("INSERT INTO admin_logs (admin_id, action) VALUES (?, ?)");
-            $stmt_log->bind_param("is", $admin_id, $action_description);
-            $stmt_log->execute();
-            $stmt_log->close();
 
-            $_SESSION['message'] = "Promotion supprimée avec succès.";
-            $_SESSION['message_type'] = "success";
+        // Étape 1 : Récupérer le titre de la promotion avant de la supprimer
+        $promo_title = 'Promotion inconnue';
+        $sql_select = "SELECT title FROM discounts WHERE id = ?";
+        if ($stmt_select = $conn->prepare($sql_select)) {
+            $stmt_select->bind_param("i", $promo_id);
+            $stmt_select->execute();
+            $result_select = $stmt_select->get_result();
+            if ($promo_info = $result_select->fetch_assoc()) {
+                $promo_title = htmlspecialchars($promo_info['title']);
+            }
+            $stmt_select->close();
+        }
+
+        // Étape 2 : Suppression de la promotion
+        $sql_delete = "DELETE FROM discounts WHERE id = ?";
+        if ($stmt_delete = $conn->prepare($sql_delete)) {
+            $stmt_delete->bind_param("i", $promo_id);
+            if ($stmt_delete->execute()) {
+                // Enregistrement de l'action dans admin_logs
+                if (isset($_SESSION['admin_id'])) {
+                    $admin_id = $_SESSION['admin_id'];
+                    $action_description = "Promotion '" . $promo_title . "' (ID: " . $promo_id . ") supprimée.";
+                    if ($stmt_log = $conn->prepare("INSERT INTO admin_logs (admin_id, action) VALUES (?, ?)")) {
+                        $stmt_log->bind_param("is", $admin_id, $action_description);
+                        $stmt_log->execute();
+                        $stmt_log->close();
+                    }
+                }
+                $_SESSION['message'] = "Promotion supprimée avec succès.";
+                $_SESSION['message_type'] = "success";
+            } else {
+                $_SESSION['message'] = "Erreur lors de la suppression de la promotion.";
+                $_SESSION['message_type'] = "error";
+            }
+            $stmt_delete->close();
         } else {
-            $_SESSION['message'] = "Erreur lors de la suppression de la promotion.";
+            $_SESSION['message'] = "Erreur de préparation de la requête de suppression.";
             $_SESSION['message_type'] = "error";
         }
-        $stmt->close();
     }
 
     header("Location: manage_promotions.php");
@@ -86,7 +113,6 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 }
 
 // Récupère toutes les promotions de la base de données
-// Utilise la nouvelle table `discounts`
 $sql = "SELECT id, title, discount_percentage, start_date, end_date FROM discounts ORDER BY start_date DESC";
 $result = $conn->query($sql);
 $promotions = [];
@@ -158,6 +184,12 @@ if ($result && $result->num_rows > 0) {
                         </a>
                     </li>
                     <li>
+                        <a href="manage_reviews.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
+                            <i class="fas fa-comments w-5 text-fresh-green"></i>
+                            <span class="font-medium text-sm">Commentaires</span>
+                        </a>
+                    </li>
+                    <li>
                         <a href="manage_messages.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
                             <i class="fas fa-envelope w-5 text-fresh-green"></i>
                             <span class="font-medium text-sm">Messages</span>
@@ -207,9 +239,6 @@ if ($result && $result->num_rows > 0) {
                         </div>
                     </div>
                     <div class="flex items-center space-x-4">
-                        <button class="p-2 text-fresh-dark hover:bg-fresh-green/10 rounded-lg">
-                            <i class="fas fa-bell text-lg"></i>
-                        </button>
                         <div class="w-10 h-10 bg-gradient-to-br from-green-400 to-green-600 rounded-full flex items-center justify-center">
                             <span class="text-white font-semibold">A</span>
                         </div>

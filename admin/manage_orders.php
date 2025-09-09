@@ -2,6 +2,9 @@
 session_start();
 require_once '../includes/database.php';
 
+// Prix de la livraison à ajouter à chaque commande
+$delivery_price = 1500;
+
 // Vérifie si l'utilisateur est un administrateur
 if (!isset($_SESSION['is_admin']) || $_SESSION['is_admin'] !== true) {
     header("Location: login_admin.php");
@@ -24,31 +27,58 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['update_status'])) {
     $order_id = $_POST['order_id'];
     $new_status = $_POST['status'];
 
-    $stmt = $conn->prepare("UPDATE orders SET status = ? WHERE id = ?");
-    $stmt->bind_param("si", $new_status, $order_id);
-    if ($stmt->execute()) {
-        $_SESSION['message'] = "Statut de la commande #{$order_id} mis à jour.";
-        $_SESSION['message_type'] = "success";
+    // --- DÉBUT DU CODE AJOUTÉ PAR GEMINI ---
+    // Étape 1 : Récupérer le nom de l'utilisateur avant la mise à jour
+    $user_name = 'Utilisateur inconnu';
+    $sql_select = "SELECT CONCAT(u.first_name, ' ', u.last_name) AS user_name 
+                   FROM orders o 
+                   JOIN users u ON o.user_id = u.id 
+                   WHERE o.id = ?";
+    if ($stmt_select = $conn->prepare($sql_select)) {
+        $stmt_select->bind_param("i", $order_id);
+        $stmt_select->execute();
+        $result_select = $stmt_select->get_result();
+        $order_info = $result_select->fetch_assoc();
+        $stmt_select->close();
+        if ($order_info) {
+            $user_name = htmlspecialchars($order_info['user_name']);
+        }
+    }
 
-        // Enregistrement de l'action dans admin_logs
-        $admin_id = $_SESSION['admin_id'];
-        $action_description = "Statut de la commande #{$order_id} mis à jour en '{$new_status}'.";
-        $stmt_log = $conn->prepare("INSERT INTO admin_logs (admin_id, action) VALUES (?, ?)");
-        $stmt_log->bind_param("is", $admin_id, $action_description);
-        $stmt_log->execute();
-        $stmt_log->close();
+    // Étape 2 : Mettre à jour le statut de la commande
+    $sql_update = "UPDATE orders SET status = ? WHERE id = ?";
+    if ($stmt_update = $conn->prepare($sql_update)) {
+        $stmt_update->bind_param("si", $new_status, $order_id);
+        if ($stmt_update->execute()) {
+            $_SESSION['message'] = "Statut de la commande #{$order_id} mis à jour.";
+            $_SESSION['message_type'] = "success";
 
+            // Enregistrement de l'action dans admin_logs
+            if (isset($_SESSION['admin_id'])) {
+                $admin_id = $_SESSION['admin_id'];
+                $action_description = "Statut de la commande #{$order_id} (client: " . $user_name . ") mis à jour en '" . htmlspecialchars($new_status) . "'.";
+                if ($stmt_log = $conn->prepare("INSERT INTO admin_logs (admin_id, action) VALUES (?, ?)")) {
+                    $stmt_log->bind_param("is", $admin_id, $action_description);
+                    $stmt_log->execute();
+                    $stmt_log->close();
+                }
+            }
+        } else {
+            $_SESSION['message'] = "Erreur lors de la mise à jour du statut : " . $stmt_update->error;
+            $_SESSION['message_type'] = "error";
+        }
+        $stmt_update->close();
     } else {
-        $_SESSION['message'] = "Erreur lors de la mise à jour du statut.";
+        $_SESSION['message'] = "Erreur de préparation de la requête de mise à jour : " . $conn->error;
         $_SESSION['message_type'] = "error";
     }
-    $stmt->close();
+    // --- FIN DU CODE AJOUTÉ PAR GEMINI ---
+
     header("Location: manage_orders.php");
     exit();
 }
 
 // Récupère toutes les commandes de la base de données avec le nom de l'utilisateur
-// J'ai corrigé la requête pour utiliser CONCAT avec first_name et last_name de votre table users
 $sql = "SELECT o.id, CONCAT(u.first_name, ' ', u.last_name) AS user_name, o.order_date, o.total_amount, o.status 
         FROM orders o 
         JOIN users u ON o.user_id = u.id 
@@ -124,6 +154,12 @@ if ($result && $result->num_rows > 0) {
                         </a>
                     </li>
                     <li>
+                        <a href="manage_reviews.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
+                            <i class="fas fa-comments w-5 text-fresh-green"></i>
+                            <span class="font-medium text-sm">Commentaires</span>
+                        </a>
+                    </li>
+                    <li>
                         <a href="manage_messages.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
                             <i class="fas fa-envelope w-5 text-fresh-green"></i>
                             <span class="font-medium text-sm">Messages</span>
@@ -173,9 +209,6 @@ if ($result && $result->num_rows > 0) {
                         </div>
                     </div>
                     <div class="flex items-center space-x-4">
-                        <button class="p-2 text-fresh-dark hover:bg-fresh-green/10 rounded-lg">
-                            <i class="fas fa-bell text-lg"></i>
-                        </button>
                         <div class="w-10 h-10 bg-gradient-to-br from-green-400 to-green-600 rounded-full flex items-center justify-center">
                             <span class="text-white font-semibold">A</span>
                         </div>
@@ -232,7 +265,7 @@ if ($result && $result->num_rows > 0) {
                                                 <?= date('d M Y H:i', strtotime($order['order_date'])) ?>
                                             </td>
                                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                                                <?= number_format($order['total_amount'], 2) ?>€
+                                                <?= number_format($order['total_amount'] + $delivery_price, 0, ',', '.') ?> FCFA
                                             </td>
                                             <td class="px-6 py-4 whitespace-nowrap text-sm">
                                                 <form action="manage_orders.php" method="POST" class="flex items-center">

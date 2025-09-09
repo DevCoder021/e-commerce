@@ -65,29 +65,47 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['update_product'])) {
     $new_product_name = $_POST['name'];
     $new_price = $_POST['price'];
 
-    try {
-        $stmt_update = $conn->prepare("UPDATE products SET name = ?, price = ? WHERE id = ?");
+    // Récupérer les informations existantes du produit avant la mise à jour
+    $old_price = 0;
+    $old_name = '';
+    $sql_select = "SELECT name, price FROM products WHERE id = ?";
+    if ($stmt_select = $conn->prepare($sql_select)) {
+        $stmt_select->bind_param("i", $product_id);
+        $stmt_select->execute();
+        $result_select = $stmt_select->get_result();
+        if ($old_info = $result_select->fetch_assoc()) {
+            $old_name = $old_info['name'];
+            $old_price = $old_info['price'];
+        }
+        $stmt_select->close();
+    }
+
+    $sql_update = "UPDATE products SET name = ?, price = ? WHERE id = ?";
+    if ($stmt_update = $conn->prepare($sql_update)) {
         $stmt_update->bind_param("sdi", $new_product_name, $new_price, $product_id);
 
         if ($stmt_update->execute()) {
-            // ✅ CODE AJOUTÉ : Enregistrement de l'action récente
-            $admin_id = $_SESSION['admin_id']; 
-            $action_description = "Produit '" . htmlspecialchars($new_product_name) . "' mis à jour.";
-            
-            $stmt_action = $conn->prepare("INSERT INTO admin_logs (admin_id, action) VALUES (?, ?)");
-            $stmt_action->bind_param("is", $admin_id, $action_description);
-            $stmt_action->execute();
-            $stmt_action->close();
+            // ✅ CODE OPTIMISÉ : Enregistrement de l'action avec détails
+            if (isset($_SESSION['admin_id'])) {
+                $admin_id = $_SESSION['admin_id'];
+                $action_description = "Produit '" . htmlspecialchars($old_name) . "' (ID: " . $product_id . ") mis à jour. Nom: '" . htmlspecialchars($old_name) . "' -> '" . htmlspecialchars($new_product_name) . "'. Prix: " . number_format($old_price, 2) . "€ -> " . number_format($new_price, 2) . "€.";
+                
+                if ($stmt_action = $conn->prepare("INSERT INTO admin_logs (admin_id, action) VALUES (?, ?)")) {
+                    $stmt_action->bind_param("is", $admin_id, $action_description);
+                    $stmt_action->execute();
+                    $stmt_action->close();
+                }
+            }
 
             $_SESSION['message'] = "Le produit a été mis à jour avec succès.";
-            header("Location: dashboard.php");
+            header("Location: manage_products.php");
             exit();
         } else {
-            $_SESSION['message'] = "Erreur lors de la mise à jour du produit.";
+            $_SESSION['message'] = "Erreur lors de la mise à jour du produit : " . $stmt_update->error;
         }
         $stmt_update->close();
-    } catch (Exception $e) {
-        $_SESSION['message'] = "Erreur lors de la mise à jour : " . $e->getMessage();
+    } else {
+        $_SESSION['message'] = "Erreur de préparation de la requête de mise à jour.";
     }
 }
 // --------------------------------------------------------------------------------------------------
@@ -161,6 +179,12 @@ $products = getAllProducts($conn);
                         </a>
                     </li>
                     <li>
+                        <a href="manage_reviews.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
+                            <i class="fas fa-comments w-5 text-fresh-green"></i>
+                            <span class="font-medium text-sm">Commentaires</span>
+                        </a>
+                    </li>
+                    <li>
                         <a href="manage_messages.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
                             <i class="fas fa-envelope w-5 text-fresh-green"></i>
                             <span class="font-medium text-sm">Messages</span>
@@ -209,9 +233,6 @@ $products = getAllProducts($conn);
                         </div>
                     </div>
                     <div class="flex items-center space-x-4">
-                        <button class="p-2 text-fresh-dark hover:bg-fresh-green/10 rounded-lg">
-                            <i class="fas fa-bell text-lg"></i>
-                        </button>
                         <div class="w-10 h-10 bg-gradient-to-br from-green-400 to-green-600 rounded-full flex items-center justify-center">
                             <span class="text-white font-semibold">A</span>
                         </div>

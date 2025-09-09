@@ -127,7 +127,7 @@ $conn->close();
             <i class="fas fa-leaf text-green-600 text-2xl"></i>
             <span class="text-2xl font-bold text-gray-800"><?= htmlspecialchars($settings['store_name'] ?? 'FruitShop') ?></span>
         </a>
-
+    
         <div class="hidden md:flex space-x-8 text-lg font-semibold">
             <a href="index.php" class="text-gray-700 hover:text-green-600 transition-colors duration-300 <?php echo ($active_page === 'accueil') ? 'text-green-600' : ''; ?>">Accueil</a>
             <a href="products.php" class="text-gray-700 hover:text-green-600 transition-colors duration-300 <?php echo ($active_page === 'produits') ? 'text-green-600' : ''; ?>">Produits</a>
@@ -166,6 +166,12 @@ $conn->close();
 </nav>
     </header>
 
+    <?php
+    // Ajout du prix de livraison
+    $delivery_price = 1500;
+    $total_with_delivery = $total_price + $delivery_price;
+    ?>
+
     <section class="py-16">
         <div class="container mx-auto px-4">
             <?php if ($order_placed): ?>
@@ -202,55 +208,40 @@ $conn->close();
                             <?php endforeach; ?>
                         </ul>
                         
-                        <div class="flex justify-between items-center text-lg font-bold">
+                        <div class="flex justify-between items-center text-base">
+                            <span class="text-gray-800">Sous-total :</span>
+                            <span class="text-gray-800"><?php echo number_format($total_price, 0, ',', '.'); ?> FCFA</span>
+                        </div>
+                        <div class="flex justify-between items-center text-base mt-2">
+                            <span class="text-gray-800">Livraison :</span>
+                            <span class="text-gray-800"><?php echo number_format($delivery_price, 0, ',', '.'); ?> FCFA</span>
+                        </div>
+                        <div class="flex justify-between items-center text-lg font-bold mt-2">
                             <span class="text-gray-800">Total :</span>
-                            <span class="text-green-600"><?php echo number_format($total_price, 0, ',', '.'); ?> FCFA</span>
+                            <span class="text-green-600"><?php echo number_format($total_with_delivery, 0, ',', '.'); ?> FCFA</span>
                         </div>
                     </div>
 
-                    <div class="lg:w-2/3 bg-white p-6 rounded-lg product-shadow">
-                        <h2 class="text-2xl font-bold text-gray-800 mb-6">Détails de facturation</h2>
-                        <form action="checkout.php" method="POST">
-                            <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-                                <div>
-                                    <label for="first_name" class="block text-gray-700 font-medium mb-2">Prénom</label>
-                                    <input type="text" id="first_name" name="first_name" class="w-full border rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-green-500" required>
-                                </div>
-                                <div>
-                                    <label for="last_name" class="block text-gray-700 font-medium mb-2">Nom de famille</label>
-                                    <input type="text" id="last_name" name="last_name" class="w-full border rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-green-500" required>
-                                </div>
-                                <div>
-                                    <label for="email" class="block text-gray-700 font-medium mb-2">Adresse email</label>
-                                    <input type="email" id="email" name="email" class="w-full border rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-green-500" required>
-                                </div>
-                                <div>
-                                    <label for="phone" class="block text-gray-700 font-medium mb-2">Numéro de téléphone</label>
-                                    <input type="tel" id="phone" name="phone" class="w-full border rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-green-500" required>
-                                </div>
+                    <div class="lg:w-2/3 bg-white p-6 rounded-lg product-shadow flex items-center justify-center">
+                        <form action="checkout.php" method="POST" class="w-full space-y-4">
+                            <h2 class="text-xl font-bold text-gray-800 mb-4">Adresse de livraison</h2>
+                            <div class="mb-4">
+                                <label for="delivery_address" class="block text-gray-700 font-medium mb-2">Adresse</label>
+                                <input type="text" id="delivery_address" name="delivery_address" required class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:outline-none focus:ring-2 focus:ring-green-500">
                             </div>
-                            
-                            <h3 class="text-xl font-bold text-gray-800 mb-4">Informations de livraison</h3>
-                            <div class="mb-6">
-                                <label for="address" class="block text-gray-700 font-medium mb-2">Adresse</label>
-                                <input type="text" id="address" name="address" class="w-full border rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-green-500" required>
+                            <div class="mb-4">
+                                <label for="delivery_city" class="block text-gray-700 font-medium mb-2">Ville</label>
+                                <input type="text" id="delivery_city" name="delivery_city" required class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:outline-none focus:ring-2 focus:ring-green-500">
                             </div>
-                            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-                                <div>
-                                    <label for="city" class="block text-gray-700 font-medium mb-2">Ville</label>
-                                    <input type="text" id="city" name="city" class="w-full border rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-green-500" required>
-                                </div>
-                                <div>
-                                    <label for="country" class="block text-gray-700 font-medium mb-2">Pays</label>
-                                    <input type="text" id="country" name="country" class="w-full border rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-green-500" required>
-                                </div>
-                                <div>
-                                    <label for="zip" class="block text-gray-700 font-medium mb-2">Code postal</label>
-                                    <input type="text" id="zip" name="zip" class="w-full border rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-green-500" required>
-                                </div>
+                            <div class="mb-4">
+                                <label for="delivery_postal" class="block text-gray-700 font-medium mb-2">Code postal</label>
+                                <input type="text" id="delivery_postal" name="delivery_postal" required class="w-full border border-gray-300 rounded-lg px-4 py-2 focus:outline-none focus:ring-2 focus:ring-green-500">
                             </div>
-
-                            <button type="submit" name="place_order" class="btn-primary text-white w-full text-center py-3 rounded-lg font-medium hover:shadow-lg transition-all duration-300">
+                            <div class="mb-4">
+                                <label for="delivery_country" class="block text-gray-700 font-medium mb-2">Pays</label>
+                                <input type="text" id="delivery_country" name="delivery_country" value="Côte d'Ivoire" readonly class="w-full border border-gray-300 rounded-lg px-4 py-2 bg-gray-100 cursor-not-allowed">
+                            </div>
+                            <button type="submit" name="place_order" class="btn-primary text-white w-full text-center py-3 rounded-lg font-medium hover:shadow-lg transition-all duration-300 text-xl">
                                 Valider la commande
                             </button>
                         </form>

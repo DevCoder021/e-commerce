@@ -26,40 +26,72 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
     // Marquer un message comme lu
     if (isset($_POST['mark_as_read'])) {
         $message_id = $_POST['message_id'];
-        $stmt = $conn->prepare("UPDATE contact_messages SET is_read = 1 WHERE id = ?");
-        $stmt->bind_param("i", $message_id);
-        if ($stmt->execute()) {
-            $_SESSION['message'] = "Message marqué comme lu.";
-            $_SESSION['message_type'] = "success";
+        if ($stmt = $conn->prepare("UPDATE contact_messages SET is_read = 1 WHERE id = ?")) {
+            $stmt->bind_param("i", $message_id);
+            if ($stmt->execute()) {
+                $_SESSION['message'] = "Message marqué comme lu.";
+                $_SESSION['message_type'] = "success";
+            } else {
+                $_SESSION['message'] = "Erreur lors de la mise à jour du message.";
+                $_SESSION['message_type'] = "error";
+            }
+            $stmt->close();
         } else {
-            $_SESSION['message'] = "Erreur lors de la mise à jour du message.";
+            $_SESSION['message'] = "Erreur de préparation de la requête de mise à jour.";
             $_SESSION['message_type'] = "error";
         }
-        $stmt->close();
     }
     
     // Supprimer un message
     if (isset($_POST['delete_message'])) {
         $message_id = $_POST['message_id'];
-        $stmt = $conn->prepare("DELETE FROM contact_messages WHERE id = ?");
-        $stmt->bind_param("i", $message_id);
-        if ($stmt->execute()) {
-            // Enregistrement de l'action dans admin_logs
-            $admin_id = $_SESSION['admin_id'];
-            $action_description = "Message (ID: " . $message_id . ") supprimé.";
-            $stmt_log = $conn->prepare("INSERT INTO admin_logs (admin_id, action) VALUES (?, ?)");
-            $stmt_log->bind_param("is", $admin_id, $action_description);
-            $stmt_log->execute();
-            $stmt_log->close();
 
-            $_SESSION['message'] = "Message supprimé avec succès.";
-            $_SESSION['message_type'] = "success";
+        // --- DÉBUT DU CODE AJOUTÉ PAR GEMINI ---
+        // Étape 1 : Récupérer le nom et l'email de l'expéditeur avant de le supprimer
+        $sender_name = 'Expéditeur inconnu';
+        $sender_email = 'Email inconnu';
+        $sql_select = "SELECT name, email FROM contact_messages WHERE id = ?";
+        if ($stmt_select = $conn->prepare($sql_select)) {
+            $stmt_select->bind_param("i", $message_id);
+            $stmt_select->execute();
+            $result_select = $stmt_select->get_result();
+            $message_info = $result_select->fetch_assoc();
+            $stmt_select->close();
+
+            if ($message_info) {
+                $sender_name = htmlspecialchars($message_info['name']);
+                $sender_email = htmlspecialchars($message_info['email']);
+            }
+        }
+        
+        // Étape 2 : Suppression du message
+        $sql_delete = "DELETE FROM contact_messages WHERE id = ?";
+        if ($stmt_delete = $conn->prepare($sql_delete)) {
+            $stmt_delete->bind_param("i", $message_id);
+            if ($stmt_delete->execute()) {
+                // Log admin après la suppression
+                if (isset($_SESSION['admin_id'])) {
+                    $admin_id = $_SESSION['admin_id'];
+                    $action_description = "Message de '" . $sender_name . " (" . $sender_email . ")' supprimé.";
+                    if ($stmt_log = $conn->prepare("INSERT INTO admin_logs (admin_id, action) VALUES (?, ?)")) {
+                        $stmt_log->bind_param("is", $admin_id, $action_description);
+                        $stmt_log->execute();
+                        $stmt_log->close();
+                    }
+                }
+                $_SESSION['message'] = "Message supprimé avec succès.";
+                $_SESSION['message_type'] = "success";
+            } else {
+                $_SESSION['message'] = "Erreur lors de la suppression du message.";
+                $_SESSION['message_type'] = "error";
+            }
+            $stmt_delete->close();
         } else {
-            $_SESSION['message'] = "Erreur lors de la suppression du message.";
+            $_SESSION['message'] = "Erreur de préparation de la requête de suppression.";
             $_SESSION['message_type'] = "error";
         }
-        $stmt->close();
     }
+    // --- FIN DU CODE AJOUTÉ PAR GEMINI ---
 
     // Rediriger pour éviter la re-soumission du formulaire
     header("Location: manage_messages.php");
@@ -139,6 +171,12 @@ if ($result && $result->num_rows > 0) {
                         </a>
                     </li>
                     <li>
+                        <a href="manage_reviews.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
+                            <i class="fas fa-comments w-5 text-fresh-green"></i>
+                            <span class="font-medium text-sm">Commentaires</span>
+                        </a>
+                    </li>
+                    <li>
                         <a href="manage_messages.php" class="flex items-center gap-3 px-3 py-2 rounded-lg bg-fresh-green text-white shadow font-semibold">
                             <i class="fas fa-envelope w-5 text-white"></i>
                             <span class="font-medium text-sm">Messages</span>
@@ -188,9 +226,6 @@ if ($result && $result->num_rows > 0) {
                         </div>
                     </div>
                     <div class="flex items-center space-x-4">
-                        <button class="p-2 text-fresh-dark hover:bg-fresh-green/10 rounded-lg">
-                            <i class="fas fa-bell text-lg"></i>
-                        </button>
                         <div class="w-10 h-10 bg-gradient-to-br from-green-400 to-green-600 rounded-full flex items-center justify-center">
                             <span class="text-white font-semibold">A</span>
                         </div>

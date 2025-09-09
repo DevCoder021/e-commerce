@@ -23,25 +23,53 @@ if (isset($_SESSION['message'])) {
 if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['delete_user'])) {
     $user_id = $_POST['user_id'];
 
-    $stmt = $conn->prepare("DELETE FROM users WHERE id = ?");
-    $stmt->bind_param("i", $user_id);
-    if ($stmt->execute()) {
-        $_SESSION['message'] = "Utilisateur supprimé avec succès.";
-        $_SESSION['message_type'] = "success";
+    // --- DÉBUT DU CODE AJOUTÉ PAR GEMINI ---
+    // Étape 1 : Récupérer les informations de l'utilisateur avant la suppression
+    $user_email = 'Email inconnu';
+    $user_name = 'Utilisateur inconnu';
+    $sql_select = "SELECT email, CONCAT(first_name, ' ', last_name) AS user_name FROM users WHERE id = ?";
+    if ($stmt_select = $conn->prepare($sql_select)) {
+        $stmt_select->bind_param("i", $user_id);
+        $stmt_select->execute();
+        $result_select = $stmt_select->get_result();
+        $user_info = $result_select->fetch_assoc();
+        $stmt_select->close();
 
-        // Enregistrement de l'action dans admin_logs
-        $admin_id = $_SESSION['admin_id'];
-        $action_description = "Utilisateur (ID: " . $user_id . ") supprimé.";
-        $stmt_log = $conn->prepare("INSERT INTO admin_logs (admin_id, action) VALUES (?, ?)");
-        $stmt_log->bind_param("is", $admin_id, $action_description);
-        $stmt_log->execute();
-        $stmt_log->close();
+        if ($user_info) {
+            $user_email = htmlspecialchars($user_info['email']);
+            $user_name = htmlspecialchars($user_info['user_name']);
+        }
+    }
+    
+    // Étape 2 : Suppression de l'utilisateur
+    $sql_delete = "DELETE FROM users WHERE id = ?";
+    if ($stmt_delete = $conn->prepare($sql_delete)) {
+        $stmt_delete->bind_param("i", $user_id);
+        if ($stmt_delete->execute()) {
+            // Enregistrement de l'action dans admin_logs
+            if (isset($_SESSION['admin_id'])) {
+                $admin_id = $_SESSION['admin_id'];
+                $action_description = "Utilisateur '" . $user_name . "' (" . $user_email . ") supprimé.";
+                if ($stmt_log = $conn->prepare("INSERT INTO admin_logs (admin_id, action) VALUES (?, ?)")) {
+                    $stmt_log->bind_param("is", $admin_id, $action_description);
+                    $stmt_log->execute();
+                    $stmt_log->close();
+                }
+            }
 
+            $_SESSION['message'] = "Utilisateur supprimé avec succès.";
+            $_SESSION['message_type'] = "success";
+        } else {
+            $_SESSION['message'] = "Erreur lors de la suppression de l'utilisateur.";
+            $_SESSION['message_type'] = "error";
+        }
+        $stmt_delete->close();
     } else {
-        $_SESSION['message'] = "Erreur lors de la suppression de l'utilisateur.";
+        $_SESSION['message'] = "Erreur de préparation de la requête de suppression.";
         $_SESSION['message_type'] = "error";
     }
-    $stmt->close();
+    // --- FIN DU CODE AJOUTÉ PAR GEMINI ---
+
     header("Location: manage_users.php");
     exit();
 }
@@ -118,6 +146,12 @@ if ($result && $result->num_rows > 0) {
                         </a>
                     </li>
                     <li>
+                        <a href="manage_reviews.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
+                            <i class="fas fa-comments w-5 text-fresh-green"></i>
+                            <span class="font-medium text-sm">Commentaires</span>
+                        </a>
+                    </li>
+                    <li>
                         <a href="manage_messages.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
                             <i class="fas fa-envelope w-5 text-fresh-green"></i>
                             <span class="font-medium text-sm">Messages</span>
@@ -167,9 +201,6 @@ if ($result && $result->num_rows > 0) {
                         </div>
                     </div>
                     <div class="flex items-center space-x-4">
-                        <button class="p-2 text-fresh-dark hover:bg-fresh-green/10 rounded-lg">
-                            <i class="fas fa-bell text-lg"></i>
-                        </button>
                         <div class="w-10 h-10 bg-gradient-to-br from-green-400 to-green-600 rounded-full flex items-center justify-center">
                             <span class="text-white font-semibold">A</span>
                         </div>

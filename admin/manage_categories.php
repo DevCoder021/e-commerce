@@ -27,24 +27,30 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
     if (isset($_POST['add_category'])) {
         $category_name = trim($_POST['name']);
         if (!empty($category_name)) {
-            $stmt = $conn->prepare("INSERT INTO categories (name) VALUES (?)");
-            $stmt->bind_param("s", $category_name);
-            if ($stmt->execute()) {
-                // Enregistrement de l'action dans admin_logs
-                $admin_id = $_SESSION['admin_id'];
-                $action_description = "Nouvelle catégorie ajoutée : " . htmlspecialchars($category_name);
-                $stmt_log = $conn->prepare("INSERT INTO admin_logs (admin_id, action) VALUES (?, ?)");
-                $stmt_log->bind_param("is", $admin_id, $action_description);
-                $stmt_log->execute();
-                $stmt_log->close();
+            if ($stmt = $conn->prepare("INSERT INTO categories (name) VALUES (?)")) {
+                $stmt->bind_param("s", $category_name);
+                if ($stmt->execute()) {
+                    // Enregistrement de l'action dans admin_logs
+                    if (isset($_SESSION['admin_id'])) {
+                        $admin_id = $_SESSION['admin_id'];
+                        $action_description = "Nouvelle catégorie ajoutée : " . htmlspecialchars($category_name);
+                        $stmt_log = $conn->prepare("INSERT INTO admin_logs (admin_id, action) VALUES (?, ?)");
+                        $stmt_log->bind_param("is", $admin_id, $action_description);
+                        $stmt_log->execute();
+                        $stmt_log->close();
+                    }
 
-                $_SESSION['message'] = "Catégorie ajoutée avec succès.";
-                $_SESSION['message_type'] = "success";
+                    $_SESSION['message'] = "Catégorie ajoutée avec succès.";
+                    $_SESSION['message_type'] = "success";
+                } else {
+                    $_SESSION['message'] = "Erreur lors de l'ajout de la catégorie : " . $stmt->error;
+                    $_SESSION['message_type'] = "error";
+                }
+                $stmt->close();
             } else {
-                $_SESSION['message'] = "Erreur lors de l'ajout de la catégorie : " . $stmt->error;
+                $_SESSION['message'] = "Erreur de préparation de la requête d'ajout : " . $conn->error;
                 $_SESSION['message_type'] = "error";
             }
-            $stmt->close();
         } else {
             $_SESSION['message'] = "Le nom de la catégorie ne peut pas être vide.";
             $_SESSION['message_type'] = "error";
@@ -54,24 +60,45 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
     // Logique de suppression d'une catégorie
     if (isset($_POST['delete_category'])) {
         $category_id = $_POST['category_id'];
-        $stmt = $conn->prepare("DELETE FROM categories WHERE id = ?");
-        $stmt->bind_param("i", $category_id);
-        if ($stmt->execute()) {
-            // Enregistrement de l'action dans admin_logs
-            $admin_id = $_SESSION['admin_id'];
-            $action_description = "Catégorie avec l'ID " . $category_id . " supprimée.";
-            $stmt_log = $conn->prepare("INSERT INTO admin_logs (admin_id, action) VALUES (?, ?)");
-            $stmt_log->bind_param("is", $admin_id, $action_description);
-            $stmt_log->execute();
-            $stmt_log->close();
-
-            $_SESSION['message'] = "Catégorie supprimée avec succès.";
-            $_SESSION['message_type'] = "success";
+        
+        // Étape 1 : Récupérer le nom de la catégorie AVANT la suppression
+        if ($stmt_select = $conn->prepare("SELECT name FROM categories WHERE id = ?")) {
+            $stmt_select->bind_param("i", $category_id);
+            $stmt_select->execute();
+            $result_select = $stmt_select->get_result();
+            $category = $result_select->fetch_assoc();
+            $stmt_select->close();
+            $category_name_for_log = $category ? htmlspecialchars($category['name']) : 'Catégorie inconnue';
         } else {
-            $_SESSION['message'] = "Erreur lors de la suppression de la catégorie : " . $stmt->error;
+            $category_name_for_log = 'Catégorie inconnue (Erreur de requête)';
+        }
+
+        // Étape 2 : Suppression de la catégorie
+        if ($stmt_delete = $conn->prepare("DELETE FROM categories WHERE id = ?")) {
+            $stmt_delete->bind_param("i", $category_id);
+            if ($stmt_delete->execute()) {
+                // Log admin après la suppression
+                if (isset($_SESSION['admin_id'])) {
+                    $admin_id = $_SESSION['admin_id'];
+                    $action_description = "Catégorie '" . $category_name_for_log . "' supprimée.";
+                    $stmt_log = $conn->prepare("INSERT INTO admin_logs (admin_id, action) VALUES (?, ?)");
+                    if ($stmt_log) {
+                        $stmt_log->bind_param("is", $admin_id, $action_description);
+                        $stmt_log->execute();
+                        $stmt_log->close();
+                    }
+                }
+                $_SESSION['message'] = "Catégorie supprimée avec succès.";
+                $_SESSION['message_type'] = "success";
+            } else {
+                $_SESSION['message'] = "Erreur lors de la suppression de la catégorie : " . $stmt_delete->error;
+                $_SESSION['message_type'] = "error";
+            }
+            $stmt_delete->close();
+        } else {
+            $_SESSION['message'] = "Erreur de préparation de la requête de suppression : " . $conn->error;
             $_SESSION['message_type'] = "error";
         }
-        $stmt->close();
     }
     
     // Logique de mise à jour d'une catégorie (en option)
@@ -79,24 +106,44 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
         $category_id = $_POST['category_id'];
         $category_name = trim($_POST['name']);
         if (!empty($category_name)) {
-            $stmt = $conn->prepare("UPDATE categories SET name = ? WHERE id = ?");
-            $stmt->bind_param("si", $category_name, $category_id);
-            if ($stmt->execute()) {
-                // Enregistrement de l'action dans admin_logs
-                $admin_id = $_SESSION['admin_id'];
-                $action_description = "Catégorie '" . htmlspecialchars($category_name) . "' mise à jour.";
-                $stmt_log = $conn->prepare("INSERT INTO admin_logs (admin_id, action) VALUES (?, ?)");
-                $stmt_log->bind_param("is", $admin_id, $action_description);
-                $stmt_log->execute();
-                $stmt_log->close();
-
-                $_SESSION['message'] = "Catégorie mise à jour avec succès.";
-                $_SESSION['message_type'] = "success";
+            // Récupérer l'ancien nom pour un meilleur historique
+            if ($stmt_old_name = $conn->prepare("SELECT name FROM categories WHERE id = ?")) {
+                $stmt_old_name->bind_param("i", $category_id);
+                $stmt_old_name->execute();
+                $result_old_name = $stmt_old_name->get_result();
+                $old_category_data = $result_old_name->fetch_assoc();
+                $stmt_old_name->close();
+                $old_category_name = $old_category_data ? htmlspecialchars($old_category_data['name']) : 'Catégorie inconnue';
             } else {
-                $_SESSION['message'] = "Erreur lors de la mise à jour de la catégorie : " . $stmt->error;
+                $old_category_name = 'Catégorie inconnue (Erreur de requête)';
+            }
+
+            if ($stmt = $conn->prepare("UPDATE categories SET name = ? WHERE id = ?")) {
+                $stmt->bind_param("si", $category_name, $category_id);
+                if ($stmt->execute()) {
+                    // Enregistrement de l'action dans admin_logs
+                    if (isset($_SESSION['admin_id'])) {
+                        $admin_id = $_SESSION['admin_id'];
+                        $action_description = "Catégorie '" . $old_category_name . "' renommée en '" . htmlspecialchars($category_name) . "'.";
+                        $stmt_log = $conn->prepare("INSERT INTO admin_logs (admin_id, action) VALUES (?, ?)");
+                        if ($stmt_log) {
+                            $stmt_log->bind_param("is", $admin_id, $action_description);
+                            $stmt_log->execute();
+                            $stmt_log->close();
+                        }
+                    }
+
+                    $_SESSION['message'] = "Catégorie mise à jour avec succès.";
+                    $_SESSION['message_type'] = "success";
+                } else {
+                    $_SESSION['message'] = "Erreur lors de la mise à jour de la catégorie : " . $stmt->error;
+                    $_SESSION['message_type'] = "error";
+                }
+                $stmt->close();
+            } else {
+                $_SESSION['message'] = "Erreur de préparation de la requête de mise à jour : " . $conn->error;
                 $_SESSION['message_type'] = "error";
             }
-            $stmt->close();
         }
     }
 
@@ -177,6 +224,12 @@ if ($result && $result->num_rows > 0) {
                         </a>
                     </li>
                     <li>
+                        <a href="manage_reviews.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
+                            <i class="fas fa-comments w-5 text-fresh-green"></i>
+                            <span class="font-medium text-sm">Commentaires</span>
+                        </a>
+                    </li>
+                    <li>
                         <a href="manage_messages.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
                             <i class="fas fa-envelope w-5 text-fresh-green"></i>
                             <span class="font-medium text-sm">Messages</span>
@@ -226,9 +279,6 @@ if ($result && $result->num_rows > 0) {
                         </div>
                     </div>
                     <div class="flex items-center space-x-4">
-                        <button class="p-2 text-fresh-dark hover:bg-fresh-green/10 rounded-lg">
-                            <i class="fas fa-bell text-lg"></i>
-                        </button>
                         <div class="w-10 h-10 bg-gradient-to-br from-green-400 to-green-600 rounded-full flex items-center justify-center">
                             <span class="text-white font-semibold">A</span>
                         </div>

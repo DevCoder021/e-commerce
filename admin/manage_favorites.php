@@ -24,24 +24,59 @@ if (isset($_SESSION['message'])) {
 // --------------------------------------------------------------------------------------------------
 if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['delete_favorite'])) {
     $favorite_id = $_POST['favorite_id'];
-    $stmt = $conn->prepare("DELETE FROM favorites WHERE id = ?");
-    $stmt->bind_param("i", $favorite_id);
-    if ($stmt->execute()) {
-        // Enregistrement de l'action dans admin_logs
-        $admin_id = $_SESSION['admin_id'];
-        $action_description = "Favori (ID: " . $favorite_id . ") supprimé.";
-        $stmt_log = $conn->prepare("INSERT INTO admin_logs (admin_id, action) VALUES (?, ?)");
-        $stmt_log->bind_param("is", $admin_id, $action_description);
-        $stmt_log->execute();
-        $stmt_log->close();
+    
+    // --- DÉBUT DU CODE OPTIMISÉ PAR GEMINI ---
+    // Étape 1 : Récupérer le nom du produit et l'e-mail de l'utilisateur avant la suppression
+    $product_name = 'Produit inconnu';
+    $user_email = 'Utilisateur inconnu';
+    $sql_select = "SELECT p.name AS product_name, u.email AS user_email 
+                   FROM favorites f
+                   JOIN products p ON f.product_id = p.id
+                   JOIN users u ON f.user_id = u.id
+                   WHERE f.id = ?";
+    
+    if ($stmt_select = $conn->prepare($sql_select)) {
+        $stmt_select->bind_param("i", $favorite_id);
+        $stmt_select->execute();
+        $result_select = $stmt_select->get_result();
+        $favorite_info = $result_select->fetch_assoc();
+        $stmt_select->close();
 
-        $_SESSION['message'] = "Favori supprimé avec succès.";
-        $_SESSION['message_type'] = "success";
+        if ($favorite_info) {
+            $product_name = htmlspecialchars($favorite_info['product_name']);
+            $user_email = htmlspecialchars($favorite_info['user_email']);
+        }
+    }
+
+    // Étape 2 : Suppression du favori
+    $sql_delete = "DELETE FROM favorites WHERE id = ?";
+    if ($stmt_delete = $conn->prepare($sql_delete)) {
+        $stmt_delete->bind_param("i", $favorite_id);
+        if ($stmt_delete->execute()) {
+            // Log admin après la suppression
+            if (isset($_SESSION['admin_id'])) {
+                $admin_id = $_SESSION['admin_id'];
+                $action_description = "Favori supprimé : " . $product_name . " pour l'utilisateur " . $user_email . ".";
+                if ($stmt_log = $conn->prepare("INSERT INTO admin_logs (admin_id, action) VALUES (?, ?)")) {
+                    $stmt_log->bind_param("is", $admin_id, $action_description);
+                    $stmt_log->execute();
+                    $stmt_log->close();
+                }
+            }
+
+            $_SESSION['message'] = "Favori supprimé avec succès.";
+            $_SESSION['message_type'] = "success";
+        } else {
+            $_SESSION['message'] = "Erreur lors de la suppression du favori.";
+            $_SESSION['message_type'] = "error";
+        }
+        $stmt_delete->close();
     } else {
-        $_SESSION['message'] = "Erreur lors de la suppression du favori.";
+        $_SESSION['message'] = "Erreur de préparation de la requête de suppression.";
         $_SESSION['message_type'] = "error";
     }
-    $stmt->close();
+    // --- FIN DU CODE OPTIMISÉ PAR GEMINI ---
+    
     header("Location: manage_favorites.php");
     exit();
 }
@@ -123,6 +158,12 @@ if ($result && $result->num_rows > 0) {
                         </a>
                     </li>
                     <li>
+                        <a href="manage_reviews.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
+                            <i class="fas fa-comments w-5 text-fresh-green"></i>
+                            <span class="font-medium text-sm">Commentaires</span>
+                        </a>
+                    </li>
+                    <li>
                         <a href="manage_messages.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
                             <i class="fas fa-envelope w-5 text-fresh-green"></i>
                             <span class="font-medium text-sm">Messages</span>
@@ -172,9 +213,6 @@ if ($result && $result->num_rows > 0) {
                         </div>
                     </div>
                     <div class="flex items-center space-x-4">
-                        <button class="p-2 text-fresh-dark hover:bg-fresh-green/10 rounded-lg">
-                            <i class="fas fa-bell text-lg"></i>
-                        </button>
                         <div class="w-10 h-10 bg-gradient-to-br from-green-400 to-green-600 rounded-full flex items-center justify-center">
                             <span class="text-white font-semibold">A</span>
                         </div>
@@ -223,7 +261,7 @@ if ($result && $result->num_rows > 0) {
                                             </td>
                                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                                                 <div class="flex items-center">
-                                                    <img src="<?= htmlspecialchars($favorite['image']) ?>" alt="<?= htmlspecialchars($favorite['product_name']) ?>" class="h-10 w-10 rounded-full mr-4 object-cover">
+                                                    <img src="../public/assets/images/<?= htmlspecialchars($favorite['image']) ?>" alt="<?= htmlspecialchars($favorite['product_name']) ?>" class="h-10 w-10 rounded-full mr-4 object-cover">
                                                     <?= htmlspecialchars($favorite['product_name']) ?>
                                                 </div>
                                             </td>

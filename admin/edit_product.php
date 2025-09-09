@@ -49,12 +49,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $product_data) {
         $upload_dir = '../public/assets/images/';
         $image_name = basename($_FILES['image']['name']);
         $image_path = $upload_dir . $image_name;
-        
-        if (move_uploaded_file($_FILES['image']['tmp_name'], $image_path)) {
-            $image_url = $image_name;
-        } else {
-            $message = "Erreur lors du téléchargement de l'image.";
+
+        // Vérification du type de fichier
+        $allowed_types = ['jpg', 'jpeg', 'png', 'gif'];
+        $imageFileType = strtolower(pathinfo($image_name, PATHINFO_EXTENSION));
+        if (!in_array($imageFileType, $allowed_types)) {
+            $message = "Seuls les fichiers JPG, JPEG, PNG et GIF sont autorisés.";
             $message_type = 'error';
+        } else {
+            if (move_uploaded_file($_FILES['image']['tmp_name'], $image_path)) {
+                $image_url = $image_name;
+            } else {
+                $message = "Erreur lors du téléchargement de l'image.";
+                $message_type = 'error';
+            }
         }
     }
 
@@ -62,7 +70,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $product_data) {
         $sql = "UPDATE products SET name = ?, description = ?, price = ?, stock_quantity = ?, category_id = ?, image = ?, is_on_sale = ?, sale_percentage = ? WHERE id = ?";
         $stmt = $conn->prepare($sql);
         $stmt->bind_param("ssdiisidi", $name, $description, $price, $stock_quantity, $category_id, $image_url, $is_on_sale, $sale_percentage, $product_id);
-        
+
         if ($stmt->execute()) {
             $message = "Produit mis à jour avec succès !";
             $message_type = 'success';
@@ -75,6 +83,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $product_data) {
             $product_data['image'] = $image_url;
             $product_data['is_on_sale'] = $is_on_sale;
             $product_data['sale_percentage'] = $sale_percentage;
+
+            // Log admin
+            if (isset($_SESSION['admin_id'])) {
+                $admin_id = $_SESSION['admin_id'];
+                $action_description = "Produit modifié : " . htmlspecialchars($name);
+                $stmt_log = $conn->prepare("INSERT INTO admin_logs (admin_id, action) VALUES (?, ?)");
+                $stmt_log->bind_param("is", $admin_id, $action_description);
+                $stmt_log->execute();
+                $stmt_log->close();
+            }
         } else {
             $message = "Erreur : " . $stmt->error;
             $message_type = 'error';
@@ -138,8 +156,8 @@ $conn->close();
                         </a>
                     </li>
                     <li>
-                        <a href="manage_products.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
-                            <i class="fas fa-box-open w-5 text-fresh-green"></i>
+                        <a href="manage_products.php" class="flex items-center gap-3 px-3 py-2 rounded-lg bg-fresh-green text-white shadow font-semibold">
+                            <i class="fas fa-box-open w-5 text-white"></i>
                             <span class="font-medium text-sm">Produits</span>
                         </a>
                     </li>
@@ -153,6 +171,12 @@ $conn->close();
                         <a href="manage_favorites.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
                             <i class="fas fa-heart w-5 text-fresh-green"></i>
                             <span class="font-medium text-sm">Favoris</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="manage_reviews.php" class="flex items-center gap-3 px-3 py-2 rounded-lg bg-fresh-green text-white shadow font-semibold">
+                            <i class="fas fa-comments w-5 text-white"></i>
+                            <span class="font-medium text-sm">Commentaires</span>
                         </a>
                     </li>
                     <li>
@@ -174,8 +198,8 @@ $conn->close();
                         </a>
                     </li>
                     <li>
-                        <a href="manage_users.php" class="flex items-center gap-3 px-3 py-2 rounded-lg bg-fresh-green text-white shadow font-semibold">
-                            <i class="fas fa-users w-5 text-white"></i>
+                        <a href="manage_users.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-black hover:bg-fresh-green/10 transition-colors">
+                            <i class="fas fa-users w-5 text-fresh-green"></i>
                             <span class="font-medium text-sm">Utilisateurs</span>
                         </a>
                     </li>
@@ -205,9 +229,6 @@ $conn->close();
                         </div>
                     </div>
                     <div class="flex items-center space-x-4">
-                        <button class="p-2 text-fresh-dark hover:bg-fresh-green/10 rounded-lg">
-                            <i class="fas fa-bell text-lg"></i>
-                        </button>
                         <div class="w-10 h-10 bg-gradient-to-br from-green-400 to-green-600 rounded-full flex items-center justify-center">
                             <span class="text-white font-semibold">A</span>
                         </div>
